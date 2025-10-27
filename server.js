@@ -7,7 +7,7 @@ app.use(cors());
 let bouquets = [
   {
     id: 1,
-    nom: "Bouquet de Tunis",
+    nom: "Bouquet de Tunis", 
     descr: "Un dosage parfait de jasmins et de tulipes.",
     image: "/img/sol.jpg",
     prix: 1500,
