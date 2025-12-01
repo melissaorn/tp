@@ -16,8 +16,9 @@ app.use(
   session({
     secret: "super-secret-session-key",
     resave: false,
-    saveUninitialized: true,
-    cookie: { secure: false },
+    saveUninitialized: false,
+    cookie: {    maxAge: 1000 * 60 * 60, // 1h
+ },
   })
 );
 

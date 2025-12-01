@@ -9,3 +9,13 @@ exports.findAll = async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 };
+
+exports.findById = async (req, res) => {
+  try {
+    const user = await User.findByPk(req.params.id);
+    res.json(user);
+  } catch (err) {
+    console.error("ekej", err);
+    res.status(500).json({ error: err.message });
+  }
+}

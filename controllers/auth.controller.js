@@ -35,6 +35,8 @@ exports.login = async (req, res) => {
     req.session.user = {
       id: user.id,
       username: user.username,
+      email: user.email,
+      fullName: user.fullName,  
     };
 
     res.json({
@@ -51,4 +53,16 @@ exports.logout = (req, res) => {
   req.session.destroy(() => {
     res.json({ message: "Déconnecté" });
   });
+}
+// Récupérer les infos de l'utilisateur connecté
+exports.me = (req, res) => {
+  if (!req.session.user) {
+    return res.status(401).json({ error: "Non connecté" });
+  }
+
+  res.json({
+    user: req.session.user,
+  });
 };
+
+

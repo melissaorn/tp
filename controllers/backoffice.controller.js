@@ -57,4 +57,11 @@ exports.finishBouquet = async (req, res) => {
     console.error("finishBouquet error:", err);
     res.status(500).json({ error: err.message });
   }
+
 };
+// Récupérer le brouillon actuel
+exports.getDraft = (req, res) => {
+  const draft = req.session.brouillon || null;
+  res.json({ draft });
+};
+

@@ -27,13 +27,7 @@ exports.like = async (req, res) => {
     if (!bouquet) return res.status(404).json({ error: "Bouquet non trouvé" });
 
     // Si tu as une relation bouquet.hasUser, sinon à adapter
-    const alreadyLiked = await bouquet.hasUser(userId);
-    if (alreadyLiked) {
-      return res.status(400).json({ error: "Déjà liké" });
-    }
-
-    await bouquet.addUser(userId);
-
+  
     bouquet.likes = (bouquet.likes || 0) + 1;
     await bouquet.save();
 
