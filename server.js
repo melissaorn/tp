@@ -1,49 +1,245 @@
-// backend/server.js
-import express from "express";
-import cors from "cors";
+const express = require("express");
+const cors = require("cors");
+const session = require("express-session");
+const { sequelize, User, Bouquet, Fleur } = require("./models/index");
 
 const app = express();
-app.use(cors());
 app.use(express.json());
 
-// --- Compteur de requêtes par minute ---
-let requestCount = 0;
-setInterval(() => {
-  console.log(`📊 Requêtes reçues cette minute : ${requestCount}`);
-  requestCount = 0;
-}, 60000);
+app.use(
+  cors({
+    origin: "http://localhost:3000",
+    credentials: true,
+  })
+);
 
-// Middleware pour compter chaque requête
-app.use((req, res, next) => {
-  requestCount++;
-  next();
+app.use(
+  session({
+    secret: "super-secret-session-key",
+    resave: false,
+    saveUninitialized: true,
+    cookie: { secure: false },
+  })
+);
+
+app.use("/img", express.static("img"));
+
+
+// ===========================
+// BOUQUETS
+// ===========================
+app.get("/bouquets", async (req, res) => {
+  try {
+    const bouquets = await Bouquet.findAll({
+      include: [{ model: Fleur, as: "fleurs" }],
+      order: [["id", "ASC"]],
+    });
+    res.json(bouquets);
+  } catch (err) {
+    console.error("GET /bouquets", err);
+    res.status(500).json({ error: err.message });
+  }
 });
 
-// --- Bouquets ---
-let bouquets = [
-  { id: 1, nom: "Bouquet de Tunis", descr: "Un dosage parfait de jasmins et de tulipes.", image: "/img/sol.jpg", prix: 1500, liked: false, likes: 0 },
-  { id: 2, nom: "Bouquet d’Alger", descr: "Un mélange merveilleux de jasmins et de senteurs méditerranéennes.", image: "/img/colore.jpg", prix: 2000, liked: false, likes: 0 },
-  { id: 3, nom: "Bouquet d’Oran", descr: "Des roses et des lys pour des couleurs éclatantes.", image: "/img/rouges.jpg", prix: 1800, liked: false, likes: 0 },
-];
 
-// --- Routes API ---
-app.get("/api/bouquets", (req, res) => {
-  res.json(bouquets);
+// LIKE
+app.post("/bouquets/:id/like", async (req, res) => {
+  try {
+    if (!req.session.user) {
+      return res.status(401).json({ error: "Non connecté" });
+    }
+
+    const userId = req.session.user.id;
+    const bouquetId = parseInt(req.params.id);
+
+    const bouquet = await Bouquet.findByPk(bouquetId);
+    if (!bouquet) return res.status(404).json({ error: "Bouquet non trouvé" });
+
+    const alreadyLiked = await bouquet.hasUser(userId);
+    if (alreadyLiked) {
+      return res.status(400).json({ error: "Déjà liké" });
+    }
+
+    await bouquet.addUser(userId);
+
+    bouquet.likes = (bouquet.likes || 0) + 1;
+    await bouquet.save();
+
+    const updated = await Bouquet.findByPk(bouquetId, {
+      include: [{ model: Fleur, as: "fleurs" }],
+    });
+
+    res.json(updated);
+  } catch (err) {
+    console.error("POST /bouquets/:id/like", err);
+    res.status(500).json({ error: err.message });
+  }
 });
 
-app.post("/api/like", (req, res) => {
-  const id = parseInt(req.query.id);
-  const bouquet = bouquets.find(b => b.id === id);
 
-  if (!bouquet) return res.status(404).json({ success: false, message: "Bouquet non trouvé" });
-
-  bouquet.liked = !bouquet.liked;
-  bouquet.likes += bouquet.liked ? 1 : -1;
-
-  console.log(`💖 Bouquet ${id} (${bouquet.nom}) -> liked = ${bouquet.liked}, total likes = ${bouquet.likes}`);
-  res.json({ success: true, liked: bouquet.liked, likes: bouquet.likes });
+// ===========================
+// FLEURS
+// ===========================
+app.get("/fleurs", async (req, res) => {
+  try {
+    const fleurs = await Fleur.findAll({
+      include: [{ model: Bouquet, as: "bouquet" }],
+      order: [["id", "ASC"]],
+    });
+    res.json(fleurs);
+  } catch (err) {
+    console.error("GET /fleurs", err);
+    res.status(500).json({ error: err.message });
+  }
 });
 
-// --- Lancement du serveur ---
-const PORT = 5000;
-app.listen(PORT, () => console.log(`✅ Backend démarré sur http://localhost:${PORT}`));
+
+// ===========================
+// USERS
+// ===========================
+app.get("/users", async (req, res) => {
+  try {
+    const users = await User.findAll();
+    res.json(users);
+  } catch (err) {
+    console.error("GET /users", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+
+// ===========================
+// AUTH
+// ===========================
+app.post("/auth/register", async (req, res) => {
+  try {
+    const { username, email, password, fullName } = req.body;
+
+    if (!username || !email || !password || !fullName) {
+      return res.status(400).json({ error: "Champs manquants" });
+    }
+
+    const user = await User.create({
+      username,
+      email,
+      password,
+      fullName,
+    });
+
+    res.json({ message: "Utilisateur créé", user });
+  } catch (err) {
+    console.log(err);
+    res.status(500).json({ error: "Erreur serveur" });
+  }
+});
+
+
+app.post("/auth/login", async (req, res) => {
+  const { username, password } = req.body;
+
+  const user = await User.findOne({ where: { username, password } });
+
+  if (!user) {
+    return res.status(401).json({ error: "Identifiants invalides" });
+  }
+
+  req.session.user = {
+    id: user.id,
+    username: user.username,
+  };
+
+  res.json({
+    message: "Connecté",
+    user: req.session.user,
+  });
+});
+
+app.post("/auth/logout", (req, res) => {
+  req.session.destroy(() => {
+    res.json({ message: "Déconnecté" });
+  });
+});
+
+
+// ===========================
+// BACKOFFICE : BROUILLON
+// ===========================
+
+// 1️⃣ Start
+app.post("/backoffice/bouquet/start", (req, res) => {
+  const { nom, descr, image, nbFleurs } = req.body;
+
+  req.session.brouillon = {
+    nom,
+    descr,
+    image,
+    nbFleurs: nbFleurs ? parseInt(nbFleurs) : 0,
+    fleurs: [],
+  };
+
+  res.json({ message: "Brouillon créé", draft: req.session.brouillon });
+});
+
+// 2️⃣ Add flower
+app.post("/backoffice/bouquet/add-flower", (req, res) => {
+  if (!req.session.brouillon) {
+    return res.status(400).json({ error: "Aucun brouillon en cours" });
+  }
+
+  req.session.brouillon.fleurs.push(req.body);
+
+  res.json({ message: "Fleur ajoutée", draft: req.session.brouillon });
+});
+
+// 3️⃣ Finish
+app.post("/backoffice/bouquet/finish", async (req, res) => {
+  try {
+    const draft = req.session.brouillon;
+    if (!draft) return res.status(400).json({ error: "Aucun brouillon" });
+
+    const bouquet = await Bouquet.create({
+      nom: draft.nom,
+      descr: draft.descr,
+      image: draft.image,
+      nbFleurs: draft.nbFleurs || draft.fleurs.length,
+      likes: 0,
+    });
+
+    for (const f of draft.fleurs) {
+      await Fleur.create({
+        nom: f.nom,
+        couleur: f.couleur,
+        prix: f.prix,
+        bouquetId: bouquet.id,
+      });
+    }
+
+    req.session.brouillon = null;
+
+    const saved = await Bouquet.findByPk(bouquet.id, {
+      include: [{ model: Fleur, as: "fleurs" }],
+    });
+
+    res.json({ message: "Bouquet créé", bouquet: saved });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+
+// ===========================
+// START SERVER
+// ===========================
+const PORT = 3001;
+(async () => {
+  try {
+    await sequelize.sync({ force: false });
+    console.log("📦 Base synchronisée.");
+    app.listen(PORT, () => {
+      console.log(`🚀 Backend lancé sur http://localhost:${PORT}`);
+    });
+  } catch (err) {
+    console.error("Startup error:", err);
+    process.exit(1);
+  }
+})();
