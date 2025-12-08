@@ -64,5 +64,18 @@ exports.me = (req, res) => {
     user: req.session.user,
   });
 };
+exports.isAuthenticated = (req, res, next) => {
+  if (req.session.user) {
+    return true;
+  }
 
 
+  res.status(401).json({ error: "Non connecté" });
+};
+
+exports.whoIsAuthenticated = (req, res) => {
+  if (req.session.user) {
+    return res.json({ authenticated: true, user: req.session.user });
+  }
+  res.json({ authenticated: false });
+};

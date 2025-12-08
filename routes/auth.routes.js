@@ -4,6 +4,8 @@ const authController = require("../controllers/auth.controller");
 console.log(authController)
 
 router.get("/me", authController.me);
+router.get("/isAuthenticated", authController.isAuthenticated);
+router.post("/whoIsAuthenticated", authController.whoIsAuthenticated);
 // POST /auth/register
 router.post("/register", authController.register);
 

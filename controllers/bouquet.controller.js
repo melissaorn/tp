@@ -1,10 +1,10 @@
 
-const { Bouquet, Fleur } = require("../models");
+const { Bouquet, Fleur, User } = require("../models");
 
 exports.findAll = async (req, res) => {
   try {
     const bouquets = await Bouquet.findAll({
-      include: [{ model: Fleur, as: "fleurs" }],
+      include: [{ model: User, as: "likers" },{ model: Fleur, as: "fleurs" }],
       order: [["id", "ASC"]],
     });
     res.json(bouquets);
@@ -23,24 +23,40 @@ exports.like = async (req, res) => {
     const userId = req.session.user.id;
     const bouquetId = parseInt(req.params.id);
 
-    const bouquet = await Bouquet.findByPk(bouquetId);
-    if (!bouquet) return res.status(404).json({ error: "Bouquet non trouvé" });
+    // Récupérer le bouquet avec les utilisateurs qui ont liké
+   const bouquet = await Bouquet.findByPk(bouquetId, {
+  include: [{ model: User, as: "likers" }]
+});
 
-    // Si tu as une relation bouquet.hasUser, sinon à adapter
-  
-    bouquet.likes = (bouquet.likes || 0) + 1;
-    await bouquet.save();
+const alreadyLiked = await bouquet.hasLiker(req.session.user.id);
 
-    const updated = await Bouquet.findByPk(bouquetId, {
-      include: [{ model: Fleur, as: "fleurs" }],
-    });
+if (alreadyLiked) {
+  await bouquet.removeLiker(req.session.user.id);
+} else {
+  await bouquet.addLiker(req.session.user.id);
+}
 
-    res.json(updated);
+// Calculer le nombre de likes réel
+const likesCount = await bouquet.countLikers();
+
+// Récupérer bouquet avec fleurs
+const updatedBouquet = await Bouquet.findByPk(bouquetId, {
+  include: [{ model: User, as: "likers" }, { model: Fleur, as: "fleurs" }]
+});
+
+const liked = await updatedBouquet.hasLiker(req.session.user.id);
+
+res.json({
+  bouquet: updatedBouquet,
+  likesCount,
+  liked
+});
   } catch (err) {
     console.error("Error in like bouquet:", err);
     res.status(500).json({ error: err.message });
   }
 };
+
 
 // Backoffice brouillon
 exports.startDraft = (req, res) => {
@@ -98,6 +114,40 @@ exports.finishDraft = async (req, res) => {
     res.json({ message: "Bouquet créé", bouquet: saved });
   } catch (err) {
     console.error("Error in finishDraft:", err);
+    res.status(500).json({ error: err.message });
+  }
+};
+exports.deleteBouquet = async (req, res) => {
+  try {
+    const bouquetId = parseInt(req.params.id);
+    const bouquet = await Bouquet.findByPk(bouquetId);
+    if (!bouquet) return res.status(404).json({ error: "Bouquet non trouvé" });
+    await bouquet.destroy();
+    res.json({ message: "Bouquet supprimé" });
+  }
+  catch (err) {
+    console.error("Error in deleteBouquet:", err);
+    res.status(500).json({ error: err.message });
+  }
+
+};
+
+// Récupérer tous les utilisateurs qui ont liké un bouquet
+exports.getLikers = async (req, res) => {
+  try {
+    const bouquetId = parseInt(req.params.id);
+
+    const bouquet = await Bouquet.findByPk(bouquetId, {
+      include: [{ model: User, as: "likers", attributes: [ "username", "email"] }],
+    });
+
+    if (!bouquet) {
+      return res.status(404).json({ error: "Bouquet non trouvé" });
+    }
+
+    res.json({ likers: bouquet.likers });
+  } catch (err) {
+    console.error("Error in getLikers:", err);
     res.status(500).json({ error: err.message });
   }
 };
