@@ -2,10 +2,10 @@ const express = require("express");
 const router = express.Router();
 const bouquetController = require("../controllers/bouquet.controller");
 
-// GET /bouquets
+// GET /bouquets - liste tous les bouquets
 router.get("/", bouquetController.findAll);
 
-// POST /bouquets/:id/like
+// POST /bouquets/:id/like - like/unlike
 router.post("/:id/like", bouquetController.like);
 
 // Backoffice brouillon bouquet

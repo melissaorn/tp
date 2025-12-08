@@ -1,19 +1,31 @@
+const { Bouquet, Fleur, User } = require("../models");
 
-const { Bouquet, Fleur } = require("../models");
-
+// Récupérer tous les bouquets
 exports.findAll = async (req, res) => {
   try {
     const bouquets = await Bouquet.findAll({
-      include: [{ model: Fleur, as: "fleurs" }],
-      order: [["id", "ASC"]],
+      include: [
+        { model: Fleur, as: "fleurs" },
+        { model: User, as: "likers" }
+      ]
     });
-    res.json(bouquets);
+
+    const userId = req.session.user ? req.session.user.id : null;
+
+    const result = bouquets.map(b => {
+      const bouquetJSON = b.toJSON();
+      bouquetJSON.liked = userId ? b.likers.some(u => u.id === userId) : false;
+      return bouquetJSON;
+    });
+
+    res.json(result);
   } catch (err) {
-    console.error("Error in findAll bouquets:", err);
+    console.error("Error fetching bouquets:", err);
     res.status(500).json({ error: err.message });
   }
 };
 
+// Like / Unlike bouquet
 exports.like = async (req, res) => {
   try {
     if (!req.session.user) {
@@ -23,81 +35,86 @@ exports.like = async (req, res) => {
     const userId = req.session.user.id;
     const bouquetId = parseInt(req.params.id);
 
-    const bouquet = await Bouquet.findByPk(bouquetId);
+    const bouquet = await Bouquet.findByPk(bouquetId, {
+      include: [
+        { model: User, as: "likers" },
+        { model: Fleur, as: "fleurs" }
+      ]
+    });
+
     if (!bouquet) return res.status(404).json({ error: "Bouquet non trouvé" });
 
-    // Si tu as une relation bouquet.hasUser, sinon à adapter
-  
-    bouquet.likes = (bouquet.likes || 0) + 1;
+    const alreadyLiked = bouquet.likers.some(u => u.id === userId);
+
+    if (alreadyLiked) {
+      await bouquet.removeLiker(userId);
+      bouquet.likes = (bouquet.likes || 1) - 1;
+    } else {
+      await bouquet.addLiker(userId);
+      bouquet.likes = (bouquet.likes || 0) + 1;
+    }
+
     await bouquet.save();
 
     const updated = await Bouquet.findByPk(bouquetId, {
-      include: [{ model: Fleur, as: "fleurs" }],
+      include: [
+        { model: Fleur, as: "fleurs" },
+        { model: User, as: "likers" }
+      ]
     });
 
-    res.json(updated);
+    const liked = updated.likers.some(u => u.id === userId);
+    res.json({ ...updated.toJSON(), liked });
+
   } catch (err) {
-    console.error("Error in like bouquet:", err);
+    console.error("Error in like/unlike bouquet:", err);
     res.status(500).json({ error: err.message });
   }
 };
 
-// Backoffice brouillon
-exports.startDraft = (req, res) => {
-  const { nom, descr, image, nbFleurs } = req.body;
-
-  req.session.brouillon = {
-    nom,
-    descr,
-    image,
-    nbFleurs: nbFleurs ? parseInt(nbFleurs) : 0,
-    fleurs: [],
-  };
-
-  res.json({ message: "Brouillon créé", draft: req.session.brouillon });
-};
-
-exports.addFlowerToDraft = (req, res) => {
-  if (!req.session.brouillon) {
-    return res.status(400).json({ error: "Aucun brouillon en cours" });
+// Backoffice : démarrer un brouillon de bouquet
+exports.startDraft = async (req, res) => {
+  try {
+    const draft = await Bouquet.create({ name: "Nouveau bouquet", likes: 0 });
+    res.json(draft);
+  } catch (err) {
+    console.error("Error starting draft:", err);
+    res.status(500).json({ error: err.message });
   }
-
-  req.session.brouillon.fleurs.push(req.body);
-
-  res.json({ message: "Fleur ajoutée", draft: req.session.brouillon });
 };
 
+// Ajouter une fleur à un brouillon
+exports.addFlowerToDraft = async (req, res) => {
+  try {
+    const { bouquetId, fleurId } = req.body;
+
+    const bouquet = await Bouquet.findByPk(bouquetId);
+    if (!bouquet) return res.status(404).json({ error: "Bouquet non trouvé" });
+
+    const fleur = await Fleur.findByPk(fleurId);
+    if (!fleur) return res.status(404).json({ error: "Fleur non trouvée" });
+
+    await bouquet.addFleur(fleur);
+    res.json({ message: "Fleur ajoutée au bouquet" });
+  } catch (err) {
+    console.error("Error adding flower to draft:", err);
+    res.status(500).json({ error: err.message });
+  }
+};
+
+// Terminer le brouillon
 exports.finishDraft = async (req, res) => {
   try {
-    const draft = req.session.brouillon;
-    if (!draft) return res.status(400).json({ error: "Aucun brouillon" });
+    const { bouquetId, name } = req.body;
 
-    const bouquet = await Bouquet.create({
-      nom: draft.nom,
-      descr: draft.descr,
-      image: draft.image,
-      nbFleurs: draft.nbFleurs || draft.fleurs.length,
-      likes: 0,
-    });
+    const bouquet = await Bouquet.findByPk(bouquetId);
+    if (!bouquet) return res.status(404).json({ error: "Bouquet non trouvé" });
 
-    for (const f of draft.fleurs) {
-      await Fleur.create({
-        nom: f.nom,
-        couleur: f.couleur,
-        prix: f.prix,
-        bouquetId: bouquet.id,
-      });
-    }
-
-    req.session.brouillon = null;
-
-    const saved = await Bouquet.findByPk(bouquet.id, {
-      include: [{ model: Fleur, as: "fleurs" }],
-    });
-
-    res.json({ message: "Bouquet créé", bouquet: saved });
+    bouquet.name = name || bouquet.name;
+    await bouquet.save();
+    res.json(bouquet);
   } catch (err) {
-    console.error("Error in finishDraft:", err);
+    console.error("Error finishing draft:", err);
     res.status(500).json({ error: err.message });
   }
 };
