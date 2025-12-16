@@ -18,4 +18,8 @@ Bouquet.belongsToMany(User, { through: "UserLikes", as: "likers" });
 Bouquet.hasMany(Fleur, { as: "fleurs", foreignKey: "bouquetId", onDelete: "CASCADE" });
 Fleur.belongsTo(Bouquet, { as: "bouquet", foreignKey: "bouquetId" });
 
+User.hasMany(Bouquet, { foreignKey: "userId" });
+Bouquet.belongsTo(User, { foreignKey: "userId" });
+
+
 module.exports = { sequelize, User, Bouquet, Fleur };

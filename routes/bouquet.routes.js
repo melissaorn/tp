@@ -9,11 +9,12 @@ router.get("/:id/likers", bouquetController.getLikers);
 // POST /bouquets/:id/like
 router.post("/:id/like", bouquetController.like);
 
-
 // Backoffice brouillon bouquet
-router.post("/backoffice/bouquet/start", bouquetController.startDraft);
-router.post("/backoffice/bouquet/add-flower", bouquetController.addFlowerToDraft);
+
 router.post("/backoffice/bouquet/finish", bouquetController.finishDraft);
-router.delete("/bouquet/:id", bouquetController.deleteBouquet);
+router.get("/mine", bouquetController.findMine);
+router.get("/:id", bouquetController.findById);
+router.put("/:id", bouquetController.updateBouquet);
+router.delete("/:id", bouquetController.deleteBouquet);
 
 module.exports = router;

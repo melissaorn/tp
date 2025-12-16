@@ -4,6 +4,7 @@ module.exports = (sequelize, DataTypes) => {
     email: DataTypes.STRING,
     password: DataTypes.STRING,
     fullName: DataTypes.STRING
+    
   });
 
   return User;

@@ -1,9 +1,31 @@
 const { Bouquet, Fleur } = require("../models");
 
+// ===============================
+// STOCKAGE DES BROUILLONS (EN MÉMOIRE)
+// clé = userId
+// ===============================
+const drafts = {};
+
+// ===============================
+// VÉRIFIER AUTH JWT
+// ===============================
+const checkAuth = (req, res) => {
+  if (!req.user) {
+    res.status(401).json({ error: "Non connecté" });
+    return false;
+  }
+  return true;
+};
+
+// ===============================
+// DÉMARRER UN BROUILLON
+// ===============================
 exports.startDraft = (req, res) => {
+  if (!checkAuth(req, res)) return;
+
   const { nom, descr, image, nbFleurs } = req.body;
 
-  req.session.brouillon = {
+  drafts[req.user.id] = {
     nom,
     descr,
     image,
@@ -11,59 +33,90 @@ exports.startDraft = (req, res) => {
     fleurs: [],
   };
 
-  res.json({ message: "Brouillon créé", draft: req.session.brouillon });
+  res.json({
+    message: "Brouillon créé",
+    draft: drafts[req.user.id],
+  });
 };
 
+// ===============================
+// AJOUTER UNE FLEUR AU BROUILLON
+// ===============================
 exports.addFlower = (req, res) => {
-  if (!req.session.brouillon) {
+  if (!checkAuth(req, res)) return;
+
+  const draft = drafts[req.user.id];
+  if (!draft) {
     return res.status(400).json({ error: "Aucun brouillon en cours" });
   }
 
-  req.session.brouillon.fleurs.push(req.body);
+  draft.fleurs.push({
+    nom: req.body.nom,
+    couleur: req.body.couleur || null,
+    prix: req.body.prix || 0,
+  });
 
-  res.json({ message: "Fleur ajoutée", draft: req.session.brouillon });
+  res.json({
+    message: "Fleur ajoutée",
+    draft,
+  });
 };
 
+// ===============================
+// FINALISER LE BOUQUET
+// ===============================
 exports.finishBouquet = async (req, res) => {
-  try {
-    const draft = req.session.brouillon;
-    if (!draft) return res.status(400).json({ error: "Aucun brouillon" });
+  if (!checkAuth(req, res)) return;
 
+  try {
+    const draft = drafts[req.user.id];
+    if (!draft) {
+      return res.status(400).json({ error: "Aucun brouillon" });
+    }
+
+    // Création du bouquet avec PROPRIÉTAIRE
     const bouquet = await Bouquet.create({
       nom: draft.nom,
       descr: draft.descr,
       image: draft.image,
       nbFleurs: draft.nbFleurs || draft.fleurs.length,
       likes: 0,
+      userId: req.user.id,
     });
 
     for (const f of draft.fleurs) {
       await Fleur.create({
         nom: f.nom,
-        couleur: f.couleur || null,
-        prix: f.prix || 0,
+        couleur: f.couleur,
+        prix: f.prix,
         bouquetId: bouquet.id,
       });
     }
 
-    req.session.brouillon = null;
+    // Nettoyage du brouillon
+    delete drafts[req.user.id];
 
-    const saved = await Bouquet.findByPk(bouquet.id, {
+    const savedBouquet = await Bouquet.findByPk(bouquet.id, {
       include: [{ model: Fleur, as: "fleurs" }],
     });
 
-    res.json({ message: "Bouquet créé", bouquet: saved });
+    res.json({
+      message: "Bouquet créé",
+      bouquet: savedBouquet,
+    });
   } catch (err) {
-    console.error("finishBouquet error:", err);
-    res.status(500).json({ error: err.message });
+    console.error("Erreur finishBouquet:", err);
+    res.status(500).json({ error: "Erreur serveur" });
   }
-
 };
-// Récupérer le brouillon actuel
+
+// ===============================
+// RÉCUPÉRER LE BROUILLON
+// ===============================
 exports.getDraft = (req, res) => {
-  const draft = req.session.brouillon || null;
-  res.json({ draft });
+  if (!checkAuth(req, res)) return;
+
+  res.json({
+    draft: drafts[req.user.id] || null,
+  });
 };
-
-
-
